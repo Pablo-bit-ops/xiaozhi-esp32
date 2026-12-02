@@ -130,12 +130,13 @@ private:
         ledc_update_duty(LEDC_LOW_SPEED_MODE, channel);
     }
 
-    ReturnValue HandleSetColorTool(const PropertyList& properties) {
-        int r = 0, g = 0, b = 0;
-        for (const auto& prop : properties) {
-            if (prop.name() == "red") r = prop.value<int>();
-            else if (prop.name() == "green") g = prop.value<int>();
-            else if (prop.name() == "blue") b = prop.value<int>();
+   ReturnValue HandleSetColorTool(const PropertyList& properties) {
+    int r = properties["red"].value<int>();
+    int g = properties["green"].value<int>();
+    int b = properties["blue"].value<int>();
+    SetColor(r, g, b);
+    return "{\"status\": \"ok\"}";
+}
         }
         SetColor(r, g, b);
         return "{\"status\": \"ok\"}";
@@ -197,12 +198,12 @@ private:
         return min_duty + ((max_duty - min_duty) * angle) / 180;
     }
 
-    ReturnValue HandleSetAngleTool(const PropertyList& properties) {
-        int angle = 90;
-        for (const auto& prop : properties) {
-            if (prop.name() == "angle") {
-                angle = prop.value<int>();
-                break;
+   ReturnValue HandleSetAngleTool(const PropertyList& properties) {
+    int angle = properties["angle"].value<int>();
+    SetAngle(angle);
+    return "{\"status\": \"ok\", \"angle\": " + std::to_string(current_angle_) + "}";
+}
+
             }
         }
         SetAngle(angle);
