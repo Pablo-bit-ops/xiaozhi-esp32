@@ -279,8 +279,8 @@ public:
         return &audio_codec;
     }
 
-    virtual Display* GetDisplay() override {
-Usa el código con precaución.
+    virtual Display* GetDisplay() override { 
+        
 return display_;
 }
 };
