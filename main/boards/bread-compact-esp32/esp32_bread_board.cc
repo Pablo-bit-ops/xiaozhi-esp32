@@ -23,6 +23,7 @@
 #include <functional>
 #include <cmath>
 #include <ctime>
+#include <cstdio>
 
 #define TAG "CompactWifiBoard"
 
@@ -180,6 +181,7 @@ private:
     AudioCodec* codec_;
     RgbLedController* rgb_;
     ServoController* servo_;
+    Display* display_;
 
     volatile int64_t trigger_epoch_ = 0;
     std::string label_ = "Alarma";
@@ -194,7 +196,9 @@ private:
                 time_t now = time(nullptr);
                 if (now >= self->trigger_epoch_) {
                     self->trigger_epoch_ = 0;
-                    ESP_LOGI(TAG, "Sonando alarma/temporizador: %s", self->label_.c_str());
+                    if (self->display_) {
+                        self->display_->ShowNotification(("¡" + self->label_ + "!").c_str(), 5000);
+                    }
                     if (self->rgb_) self->rgb_->SetColor(255, 220, 0);
                     if (self->servo_) self->servo_->SetAngle(150);
                     PlayNokiaBeeps(self->codec_);
@@ -212,6 +216,9 @@ private:
         time_t now = time(nullptr);
         trigger_epoch_ = static_cast<int64_t>(now) + seconds;
         label_ = "Temporizador";
+        if (display_) {
+            display_->ShowNotification(("Temporizador: " + std::to_string(seconds) + "s").c_str(), 4000);
+        }
         return "{\"status\": \"ok\", \"seconds\": " + std::to_string(seconds) + "}";
     }
 
@@ -234,17 +241,26 @@ private:
         }
         trigger_epoch_ = static_cast<int64_t>(target);
         label_ = "Alarma";
+
+        char buf[32];
+        snprintf(buf, sizeof(buf), "Alarma: %02d:%02d", hour, minute);
+        if (display_) {
+            display_->ShowNotification(buf, 4000);
+        }
         return "{\"status\": \"ok\", \"hour\": " + std::to_string(hour) + ", \"minute\": " + std::to_string(minute) + "}";
     }
 
     ReturnValue HandleCancel(const PropertyList& properties) {
         trigger_epoch_ = 0;
+        if (display_) {
+            display_->ShowNotification("Alarma cancelada", 3000);
+        }
         return "{\"status\": \"cancelled\"}";
     }
 
 public:
-    AlarmAndTimerController(AudioCodec* codec, RgbLedController* rgb, ServoController* servo)
-        : codec_(codec), rgb_(rgb), servo_(servo) {
+    AlarmAndTimerController(AudioCodec* codec, RgbLedController* rgb, ServoController* servo, Display* display)
+        : codec_(codec), rgb_(rgb), servo_(servo), display_(display) {
         esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
         esp_sntp_setservername(0, "pool.ntp.org");
         esp_sntp_init();
@@ -255,19 +271,17 @@ public:
         mcp_server.AddTool("self.timer.set",
             "Programa un temporizador de cuenta atrás en segundos (por ejemplo 60 para 1 minuto, 300 para 5 minutos) y suena con pitidos estilo Nokia al terminar.",
             PropertyList({
-                Property("seconds", kPropertyTypeInteger, 1, 86400)
-            }),
-            std::bind(&AlarmAndTimerController::HandleSetTimer, this, std::placeholders::_1));
-
-        mcp_server.AddTool("self.alarm.set",
-            "Programa una alarma a una hora exacta en formato 24 horas (hour de 0 a 23, minute de 0 a 59) en hora española y suena con pitidos estilo Nokia.",
-            PropertyList({
-                Property("hour", kPropertyTypeInteger, 0, 23),
-                Property("minute", kPropertyTypeInteger, 0, 59)
-            }),
-            std::bind(&AlarmAndTimerController::HandleSetAlarm, this, std::placeholders::_1));
-
-        mcp_server.AddTool("self.alarm.cancel",
+Property("seconds", kPropertyTypeInteger, 1, 86400)
+}),
+std::bind(&AlarmAndTimerController::HandleSetTimer, this, std::placeholders::_1));
+mcp_server.AddTool("self.alarm.set",
+"Programa una alarma a una hora exacta en formato 24 horas (hour de 0 a 23, minute de 0 a 59) en hora española y suena con pitidos estilo Nokia.",
+PropertyList({
+Property("hour", kPropertyTypeInteger, 0, 23),
+Property("minute", kPropertyTypeInteger, 0, 59)
+}),
+std::bind(&AlarmAndTimerController::HandleSetAlarm, this, std::placeholders::_1));
+mcp_server.AddTool("self.alarm.cancel",
 "Cancela cualquier alarma o temporizador activo.",
 PropertyList(),
 std::bind(&AlarmAndTimerController::HandleCancel, this, std::placeholders::_1));
@@ -368,7 +382,7 @@ void InitializeTools() {
 static LampController lamp(LAMP_GPIO);
 static ServoController servo(SERVO_GPIO);
 static RgbLedController rgb(RGB_RED_GPIO, RGB_GREEN_GPIO, RGB_BLUE_GPIO);
-static AlarmAndTimerController alarm_timer(GetAudioCodec(), &rgb, &servo);
+static AlarmAndTimerController alarm_timer(GetAudioCodec(), &rgb, &servo, display_);
 }
 public:
 CompactWifiBoard() : WifiBoard(), boot_button_(BOOT_BUTTON_GPIO), touch_button_(TOUCH_BUTTON_GPIO), asr_button_(ASR_BUTTON_GPIO)
