@@ -13,6 +13,7 @@
 #include "lvgl_image.h"
 #include "lvgl_theme.h"
 #include "mcp_server.h"
+#include "music_player.h"
 #include "settings.h"
 #include "web_search_format.h"
 
@@ -150,6 +151,30 @@ void McpServer::AddCommonTools() {
         original_tools.swap(tools_);
     }
     auto& board = Board::GetInstance();
+
+    AddTool("self.music.play_url",
+            "Play an online MP3 or internet radio stream through the device speaker. Use this tool when a trusted music URL is supplied. The URL must begin with http:// or https://.",
+            PropertyList({Property("url", kPropertyTypeString)}),
+            [](const PropertyList& properties) -> ToolResult {
+                const auto url = properties["url"].value<std::string>();
+                auto& app = Application::GetInstance();
+                const auto state = app.GetDeviceState();
+                if (state == kDeviceStateListening || state == kDeviceStateSpeaking) {
+                    app.ToggleChatState();
+                }
+                if (!MusicPlayer::GetInstance().Start(url)) {
+                    return std::unexpected("Could not start the music stream. Check the URL.");
+                }
+                return std::string("Music stream started");
+            });
+
+    AddTool("self.music.stop",
+            "Stop the currently playing online music stream.",
+            PropertyList(),
+            [](const PropertyList&) -> ToolResult {
+                MusicPlayer::GetInstance().Stop();
+                return std::string("Music stopped");
+            });
 
     // Do not add custom tools here.
     // Custom tools must be added in the board's InitializeTools function.
