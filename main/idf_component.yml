@@ -163,6 +163,8 @@ dependencies:
     public: true
     version: '*'
 
+  chmorgan/esp-libhelix-mp3: "*"
+
   ## Required IDF version
   idf:
     version: '>=6.0.1'
