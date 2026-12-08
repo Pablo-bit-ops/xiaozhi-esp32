@@ -801,7 +801,7 @@ bool AudioService::PlayPcmData(std::vector<int16_t> pcm, int sample_rate) {
         uint32_t max_output_samples = 0;
         auto ret = esp_ae_rate_cvt_get_max_out_sample_num(
             music_resampler_, static_cast<uint32_t>(pcm.size()), &max_output_samples);
-        if (ret != ESP_AUDIO_ERR_OK || max_output_samples == 0) {
+        if (ret != ESP_AE_ERR_OK || max_output_samples == 0) {
             ESP_LOGE(TAG, "Failed to size resampled music PCM: %d", ret);
             return false;
         }
@@ -811,7 +811,7 @@ bool AudioService::PlayPcmData(std::vector<int16_t> pcm, int sample_rate) {
             music_resampler_, reinterpret_cast<esp_ae_sample_t*>(pcm.data()),
             static_cast<uint32_t>(pcm.size()),
             reinterpret_cast<esp_ae_sample_t*>(resampled.data()), &actual_output_samples);
-        if (ret != ESP_AUDIO_ERR_OK || actual_output_samples == 0) {
+        if (ret != ESP_AE_ERR_OK || actual_output_samples == 0) {
             ESP_LOGE(TAG, "Failed to resample music PCM: %d", ret);
             return false;
         }
