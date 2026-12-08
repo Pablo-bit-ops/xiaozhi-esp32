@@ -43,6 +43,9 @@ AudioService::~AudioService() {
     if (output_resampler_ != nullptr) {
         esp_ae_rate_cvt_close(output_resampler_);
     }
+    if (music_resampler_ != nullptr) {
+        esp_ae_rate_cvt_close(music_resampler_);
+    }
 }
 
 void AudioService::Initialize(AudioCodec* codec) {
@@ -764,6 +767,85 @@ void AudioService::EnableDeviceAec(bool enable) {
 }
 
 void AudioService::SetCallbacks(AudioServiceCallbacks& callbacks) { callbacks_ = callbacks; }
+
+bool AudioService::PlayPcmData(std::vector<int16_t> pcm, int sample_rate) {
+    if (pcm.empty() || sample_rate <= 0 || codec_ == nullptr || service_stopped_.load()) {
+        return false;
+    }
+
+    const int output_rate = codec_->output_sample_rate();
+    if (output_rate <= 0) {
+        ESP_LOGE(TAG, "Cannot play PCM: invalid output sample rate");
+        return false;
+    }
+
+    // Music PCM is mono. Convert it to the codec's fixed output rate before
+    // placing it on the same playback queue used by decoded server audio.
+    if (sample_rate != output_rate) {
+        std::lock_guard<std::mutex> resampler_lock(music_resampler_mutex_);
+        if (music_resampler_ == nullptr || music_resampler_input_rate_ != sample_rate) {
+            if (music_resampler_ != nullptr) {
+                esp_ae_rate_cvt_close(music_resampler_);
+                music_resampler_ = nullptr;
+            }
+            esp_ae_rate_cvt_cfg_t cfg = RATE_CVT_CFG(sample_rate, output_rate, ESP_AUDIO_MONO);
+            auto ret = esp_ae_rate_cvt_open(&cfg, &music_resampler_);
+            if (music_resampler_ == nullptr) {
+                music_resampler_input_rate_ = 0;
+                ESP_LOGE(TAG, "Failed to create music resampler: %d", ret);
+                return false;
+            }
+            music_resampler_input_rate_ = sample_rate;
+        }
+
+        uint32_t max_output_samples = 0;
+        auto ret = esp_ae_rate_cvt_get_max_out_sample_num(
+            music_resampler_, static_cast<uint32_t>(pcm.size()), &max_output_samples);
+        if (ret != ESP_AUDIO_ERR_OK || max_output_samples == 0) {
+            ESP_LOGE(TAG, "Failed to size resampled music PCM: %d", ret);
+            return false;
+        }
+        std::vector<int16_t> resampled(max_output_samples);
+        uint32_t actual_output_samples = max_output_samples;
+        ret = esp_ae_rate_cvt_process(
+            music_resampler_, reinterpret_cast<esp_ae_sample_t*>(pcm.data()),
+            static_cast<uint32_t>(pcm.size()),
+            reinterpret_cast<esp_ae_sample_t*>(resampled.data()), &actual_output_samples);
+        if (ret != ESP_AUDIO_ERR_OK || actual_output_samples == 0) {
+            ESP_LOGE(TAG, "Failed to resample music PCM: %d", ret);
+            return false;
+        }
+        resampled.resize(actual_output_samples);
+        pcm = std::move(resampled);
+    } else {
+        std::lock_guard<std::mutex> resampler_lock(music_resampler_mutex_);
+        if (music_resampler_ != nullptr) {
+            esp_ae_rate_cvt_close(music_resampler_);
+            music_resampler_ = nullptr;
+            music_resampler_input_rate_ = 0;
+        }
+    }
+
+    AudioTask task{};
+    task.type = kAudioTaskTypeDecodeToPlaybackQueue;
+    task.pcm = std::move(pcm);
+
+    std::unique_lock<std::mutex> lock(audio_queue_mutex_);
+    audio_queue_cv_.wait(lock, [this]() {
+        return service_stopped_.load() ||
+               audio_playback_queue_.size() < MAX_PLAYBACK_TASKS_IN_QUEUE;
+    });
+    if (service_stopped_.load()) {
+        return false;
+    }
+
+    playback_drained_notified_ = false;
+    if (!audio_playback_queue_.push_back(std::move(task))) {
+        return false;
+    }
+    audio_queue_cv_.notify_all();
+    return true;
+}
 
 void AudioService::PlaySound(const std::string_view& ogg) {
     if (!codec_->output_enabled()) {

@@ -5,6 +5,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <memory>
+#include <vector>
 #include <mutex>
 
 #include <esp_timer.h>
@@ -145,6 +146,8 @@ public:
     bool PushPacketToDecodeQueue(std::unique_ptr<AudioStreamPacket> packet, bool wait = false);
     std::unique_ptr<AudioStreamPacket> PopPacketFromSendQueue();
     void PlaySound(const std::string_view& sound);
+    // Queue decoded mono PCM (for local media players such as MP3 streaming).
+    bool PlayPcmData(std::vector<int16_t> pcm, int sample_rate);
     bool ReadAudioData(std::vector<int16_t>& data, int sample_rate, int samples);
     void ResetDecoder();
     void SetModelsList(srmodel_list_t* models_list);
@@ -160,6 +163,9 @@ private:
     std::mutex input_resampler_mutex_;
     esp_ae_rate_cvt_handle_t input_resampler_ = nullptr;
     esp_ae_rate_cvt_handle_t output_resampler_ = nullptr;
+    esp_ae_rate_cvt_handle_t music_resampler_ = nullptr;
+    std::mutex music_resampler_mutex_;
+    int music_resampler_input_rate_ = 0;
 
     // Encoder/Decoder state
     int encoder_sample_rate_ = 16000;
