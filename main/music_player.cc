@@ -98,8 +98,9 @@ void MusicPlayer::Worker(std::string url) {
         return;
     }
 
-    // Keep the compressed input buffer on heap: classic ESP32 has limited task stack.
+    // Keep large audio buffers on the heap: classic ESP32 has limited task stack.
     std::vector<unsigned char> input(8192);
+    std::vector<int16_t> pcm(2304);
     int bytes_left = 0;
     unsigned char* read_ptr = input.data();
     bool eof = false;
@@ -146,10 +147,9 @@ void MusicPlayer::Worker(std::string url) {
             bytes_left -= sync_offset;
         }
 
-        int16_t pcm[2304];
         unsigned char* before_ptr = read_ptr;
         const int before_left = bytes_left;
-        const int decode_result = MP3Decode(decoder, &read_ptr, &bytes_left, pcm, 0);
+        const int decode_result = MP3Decode(decoder, &read_ptr, &bytes_left, pcm.data(), 0);
         if (decode_result != 0) {
             // On an incomplete frame, fetch more bytes. Otherwise advance one byte
             // to search for the next valid MPEG frame without getting stuck.
@@ -178,7 +178,7 @@ void MusicPlayer::Worker(std::string url) {
                 mono[i] = static_cast<int16_t>((static_cast<int32_t>(pcm[i * 2]) + pcm[i * 2 + 1]) / 2);
             }
         } else {
-            mono.assign(pcm, pcm + info.outputSamps);
+            mono.assign(pcm.begin(), pcm.begin() + info.outputSamps);
         }
 
         // The current firmware already owns the speaker pipeline and resamples
