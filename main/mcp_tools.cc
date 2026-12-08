@@ -141,6 +141,9 @@ esp_err_t McpTools::SaveTavilyApiKey(const std::string& key) {
 
     
 static std::string CleanMusicUrl(std::string url) {
+    // The model may pass a Markdown link such as:
+    // [https://example.com/stream](https://example.com/stream)
+    // Keep only the first actual HTTP(S) URL.
     auto start = url.find("https://");
     if (start == std::string::npos) {
         start = url.find("http://");
@@ -152,9 +155,32 @@ static std::string CleanMusicUrl(std::string url) {
 
     url = url.substr(start);
 
-    auto end = url.find_first_of("])> \t\r\n");
+    // Stop at Markdown delimiters, whitespace, quotes, or angle brackets.
+    const auto end = url.find_first_of(" \\t\\r\\n])}>\"'<");
     if (end != std::string::npos) {
         url.resize(end);
+    }
+
+    // Remove punctuation accidentally appended by the model.
+    while (!url.empty() &&
+           (url.back() == '.' || url.back() == ',' ||
+            url.back() == ';' || url.back() == ':')) {
+        url.pop_back();
+    }
+
+    // Basic validation: require http(s):// followed by a non-empty host.
+    const auto scheme_end = url.find("://");
+    if (scheme_end == std::string::npos) {
+        return {};
+    }
+
+    const auto host_start = scheme_end + 3;
+    const auto host_end = url.find_first_of("/?#", host_start);
+    const auto host_length =
+        (host_end == std::string::npos ? url.size() : host_end) - host_start;
+
+    if (host_length == 0) {
+        return {};
     }
 
     return url;
@@ -174,14 +200,16 @@ void McpServer::AddCommonTools() {
     auto& board = Board::GetInstance();
 
     AddTool("self.music.play_url",
-            "Play an online MP3 or internet radio stream through the device speaker. Use this tool when a trusted music URL is supplied. The URL must begin with http:// or https://.",
+            "Play an online MP3 or internet radio stream through the device speaker. The url may arrive as a Markdown link; extract and use only its first complete HTTP(S) address.",
             PropertyList({Property("url", kPropertyTypeString)}),
             [](const PropertyList& properties) -> ToolResult {
                 const auto url = CleanMusicUrl(
                     properties["url"].value<std::string>());
                 if (url.empty()) {
+                    ESP_LOGW(TAG, "Music URL rejected: no valid HTTP(S) address found");
                     return std::unexpected("Invalid music URL");
                 }
+                ESP_LOGI(TAG, "Music URL after cleaning: %s", url.c_str());
                 auto& app = Application::GetInstance();
                 const auto state = app.GetDeviceState();
                 if (state == kDeviceStateListening || state == kDeviceStateSpeaking) {
