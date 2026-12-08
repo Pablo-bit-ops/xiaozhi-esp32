@@ -156,7 +156,7 @@ static std::string CleanMusicUrl(std::string url) {
     url = url.substr(start);
 
     // Stop at Markdown delimiters, whitespace, quotes, or angle brackets.
-    const auto end = url.find_first_of(" \\t\\r\\n])}>\"'<");
+    const auto end = url.find_first_of(" \t\r\n])}>\"\'<");
     if (end != std::string::npos) {
         url.resize(end);
     }
